@@ -1,0 +1,50 @@
+name: Capstone Data & CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  quality-security-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Lint (flake8)
+        run: flake8 . --max-line-length=120
+      - name: Security Scan (bandit)
+        run: bandit -r . -x ./test_capstone.py
+      - name: Data & API Tests (pytest)
+        run: pytest
+      - name: Generate Capstone Outputs
+        run: python pipeline.py
+      - name: Upload Excel & Chart Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: capstone-analytics-outputs
+          path: |
+            capstone_report.xlsx
+            daily_tips.png
+
+  docker-smoke-test:
+    needs: quality-security-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker Image
+        run: docker build -t analytics-capstone:latest .
+      - name: Boot Container & Hit Live /kpis Endpoint
+        run: |
+          docker run -d -p 8000:8000 --name capstone-api analytics-capstone:latest
+          sleep 3
+          curl -f http://localhost:8000/health
+          echo ""
+          curl -f http://localhost:8000/kpis
+          echo ""
+          docker stop capstone-api
